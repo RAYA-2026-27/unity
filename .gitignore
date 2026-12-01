@@ -1,0 +1,33 @@
+# Carpetes que Unity regenera automàticament
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+
+# Fitxers generats per l'editor de codi
+.vscode/
+.vs/
+*.csproj
+*.sln
+*.slnx
+*.suo
+*.user
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# Fitxers del sistema
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
