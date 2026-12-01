@@ -39,13 +39,15 @@ CARPETA = Path(__file__).parent
 
 # Semáforo: decil 10 = alto, 7-9 = medio, 1-6 = bajo (igual que riesgo() en Colab)
 COLOR_SEMAFORO = {"ALTO": "#C8372D", "MEDIO": "#D4900F", "BAJO": "#2F9E66"}
-ETIQUETA_SEMAFORO = {"ALTO": "🔴 Alto", "MEDIO": "🟡 Medio", "BAJO": "🟢 Bajo"}
+ETIQUETA_SEMAFORO = {"ALTO": "Alto", "MEDIO": "Medio", "BAJO": "Bajo"}
+# Texto con color para títulos (sintaxis de Streamlit :color[texto])
+TITULO_SEMAFORO = {"ALTO": ":red[Riesgo alto]", "MEDIO": ":orange[Riesgo medio]", "BAJO": ":green[Riesgo bajo]"}
 
 POSICIONES = {"Defensa": "Defender", "Centrocampista": "Midfield",
               "Delantero": "Attack", "Portero": "Goalkeeper"}
 PIES = {"Derecho": "right", "Izquierdo": "left", "Ambos": "both"}
 
-st.set_page_config(page_title="KneeGuard", page_icon="🦵", layout="wide")
+st.set_page_config(page_title="KneeGuard", layout="wide")
 
 
 def semaforo_de_decil(decil):
@@ -102,12 +104,24 @@ def cargar_estadisticas():
     return datos, ("local" if datos is not None else None)
 
 
+def limpiar_nombres(df):
+    """Quita el número entre paréntesis del nombre ("Evan Ferguson (648046)" → "Evan Ferguson").
+    Si un jugador no tiene nombre, se muestra "Jugador <id>"."""
+    df = df.copy()
+    nombre = (df["nombre"].fillna("").astype(str)
+              .str.replace(r"\s*\(\d+\)\s*$", "", regex=True).str.strip())
+    df["nombre"] = nombre.where(nombre != "", "Jugador " + df["player_id"].astype(str))
+    return df
+
+
 def cargar_jugadores():
     datos = api_get("/players")
     if datos is not None:
-        return pd.DataFrame(datos), "API"
+        return limpiar_nombres(pd.DataFrame(datos)), "API"
     datos = leer_csv_local("jugadores.csv")
-    return datos, ("local" if datos is not None else None)
+    if datos is None:
+        return None, None
+    return limpiar_nombres(datos), "local"
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -128,14 +142,14 @@ def aviso_origen(origen, fichero, endpoint):
 # Barra lateral: estado de la conexión
 # ---------------------------------------------------------------------------
 with st.sidebar:
-    st.title("🦵 KneeGuard")
+    st.title("KneeGuard")
     st.caption("Riesgo de lesión de rodilla por jugador y temporada.")
     if api_activa():
         st.success("Servidor FastAPI conectado")
     else:
         st.error("No se puede conectar con FastAPI")
         st.caption(f"Arrancadlo en la carpeta xat_ia: `py -m uvicorn api:app --reload` (URL: {URL_API})")
-    if st.button("🔄 Recargar datos"):
+    if st.button("Recargar datos"):
         st.cache_data.clear()      # vacía la caché para volver a pedir los datos
         st.rerun()
     st.divider()
@@ -145,7 +159,7 @@ estadisticas, origen_est = cargar_estadisticas()
 jugadores, origen_jug = cargar_jugadores()
 
 tab_est, tab_plantilla, tab_sim, tab_chat = st.tabs(
-    ["📊 Estadísticas de la IA", "👥 Plantilla", "🧪 Simulador", "💬 Asistente"])
+    ["Estadísticas de la IA", "Plantilla", "Simulador", "Asistente"])
 
 
 # ---------------------------------------------------------------------------
@@ -243,13 +257,13 @@ with tab_plantilla:
             st.session_state["jugador_id"] = elegido
             j = vista[vista["player_id"] == elegido].iloc[0]
             with st.container(border=True):
-                st.subheader(f"{ETIQUETA_SEMAFORO[j['semaforo']]} · {j['nombre']}")
+                st.subheader(f"{j['nombre']} · {TITULO_SEMAFORO[j['semaforo']]}")
                 a, b, c, d = st.columns(4)
                 a.metric("Decil de riesgo", f"{int(j['decil'])} de 10")
                 b.metric("Se lesionan", f"{int(j['de_cada_100'])} de cada 100")
                 c.metric("Lesiones de rodilla previas", int(j["hist_n_knee"]))
                 d.metric("Lesiones (últimas 2 temp.)", int(j["last2_n_inj"]))
-                st.caption("Pregunta por este jugador en la pestaña 💬 Asistente.")
+                st.caption("Pregunta por este jugador en la pestaña Asistente.")
 
 
 # ---------------------------------------------------------------------------
@@ -313,7 +327,7 @@ with tab_sim:
     if resultado:
         nivel = resultado.get("semaforo") or semaforo_de_decil(resultado["decil"])
         with st.container(border=True):
-            st.subheader(ETIQUETA_SEMAFORO[nivel])
+            st.subheader(TITULO_SEMAFORO[nivel])
             a, b = st.columns(2)
             a.metric("Decil de riesgo", f"{resultado['decil']} de 10")
             b.metric("Jugadores así que se lesionan", f"{resultado['de_cada_100']} de cada 100")
@@ -343,7 +357,7 @@ with tab_chat:
         with st.chat_message(m["role"]):
             st.write(m["content"])
             if "temps" in m:
-                st.caption(f"⏱️ Tiempo de respuesta: {m['temps']:.2f} s")
+                st.caption(f"Tiempo de respuesta: {m['temps']:.2f} s")
 
     texto = st.chat_input("Escribe tu pregunta")
     if texto and texto.strip():
@@ -377,7 +391,7 @@ with tab_chat:
                 st.session_state["historial_ia"] = conversa + [respuesta]
                 with st.chat_message("assistant"):
                     st.write(respuesta["content"])
-                    st.caption(f"⏱️ Tiempo de respuesta: {temps:.2f} s")
+                    st.caption(f"Tiempo de respuesta: {temps:.2f} s")
         except requests.exceptions.Timeout:
             st.error("Se ha superado el tiempo de espera.")
         except requests.exceptions.ConnectionError:
