@@ -1,0 +1,77 @@
+{
+  "modelo_elegido": "Gradient Boosting",
+  "test": {
+    "roc_auc": 0.7245020230541911,
+    "pr_auc": 0.10357954970995831,
+    "recall_top10": 0.29875797247398456,
+    "lift_top10": 2.9877021330869398,
+    "tasa_media": 0.04068393810687899
+  },
+  "comparativa_validacion": [
+    {
+      "Modelo": "Gradient Boosting",
+      "ROC-AUC": 0.709566126154511,
+      "PR-AUC": 0.09563138215083844,
+      "Recall top 10%": 0.27586206896551724,
+      "Lift top 10%": 2.758702730419177
+    },
+    {
+      "Modelo": "Random Forest",
+      "ROC-AUC": 0.7068277167657525,
+      "PR-AUC": 0.09532392740903577,
+      "Recall top 10%": 0.2787060078208318,
+      "Lift top 10%": 2.7871429647533956
+    },
+    {
+      "Modelo": "Regresión logística",
+      "ROC-AUC": 0.7127219476415516,
+      "PR-AUC": 0.09440417391273301,
+      "Recall top 10%": 0.2726626377532883,
+      "Lift top 10%": 2.7267074667931817
+    },
+    {
+      "Modelo": "Red neuronal (MLP)",
+      "ROC-AUC": 0.7053593295989764,
+      "PR-AUC": 0.09317076269926683,
+      "Recall top 10%": 0.2726626377532883,
+      "Lift top 10%": 2.7267074667931817
+    },
+    {
+      "Modelo": "Árbol de decisión",
+      "ROC-AUC": 0.6968420854668194,
+      "PR-AUC": 0.08607714283687068,
+      "Recall top 10%": 0.2580874511198009,
+      "Lift top 10%": 2.5809512658303126
+    }
+  ],
+  "tasa_por_decil": [
+    0.8329919431926807,
+    1.2018574160065556,
+    1.4750068287353182,
+    1.9803332422835291,
+    2.7857435477263417,
+    3.5509423654739143,
+    3.8104343075662386,
+    5.49030319584813,
+    7.402349084949468,
+    12.153489007237471
+  ],
+  "importancia_variables": {
+    "Días de baja (temp. anterior)": 0.0010855772992657369,
+    "Partidos perdidos (temp. anterior)": 0.0011297076927211335,
+    "Partidos perdidos (historial)": 0.001315340428163933,
+    "Lesiones musculares (últimas 2 temp.)": 0.0015310479321944404,
+    "Posición": 0.002631820517275049,
+    "Temporadas desde la última de rodilla": 0.0035681086206864284,
+    "Nº lesiones (historial)": 0.004293995445934326,
+    "Edad": 0.005762574326039184,
+    "Nº lesiones (últimas 2 temp.)": 0.00717493965101051,
+    "Valor de mercado": 0.02544542124371076
+  },
+  "matriz_confusion": {
+    "tn": 63811.0,
+    "fp": 6433.0,
+    "fn": 2089.0,
+    "tp": 890.0
+  }
+}
