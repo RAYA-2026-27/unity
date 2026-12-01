@@ -1,112 +1,386 @@
-import time  # NOU: per mesurar el temps de resposta
+"""
+KneeGuard · Frontend Streamlit
+==============================
+Muestra las estadísticas de la IA y permite interactuar con ella a través del
+servidor FastAPI (api.py). Streamlit NUNCA carga el modelo: todo pasa por la API.
 
-import streamlit as st
+Mientras un endpoint de la API todavía no exista, la app usa los ficheros
+locales de esta carpeta ("modo local"):
+    estadisticas.json  → pestaña Estadísticas
+    jugadores.csv      → pestaña Plantilla
+
+Ejecutar (con api.py y Ollama en marcha):
+    py -m streamlit run app.py
+
+Elementos de Streamlit que usa (y para qué), según el enunciado:
+    - Visualización de datos: st.metric, st.dataframe, gráficas de Plotly.
+    - Widgets: sliders, selectbox, multiselect, toggles, botones.
+    - Chat bot: st.chat_input + st.chat_message, conectado a la API (Ollama).
+    - Estado de sesión: jugador elegido, filtros, historial del chat, último cálculo.
+    - Caché: st.cache_data para no repetir llamadas a la API ni lecturas de ficheros.
+    - (Persistencia con SQLite y GPS: pendientes, en otras pestañas.)
+"""
+
+import json
+import math
+import time
+from pathlib import Path
+
+import pandas as pd
+import plotly.express as px
 import requests
+import streamlit as st
 
-URL_API = "http://127.0.0.1:8000/xat"
+# ---------------------------------------------------------------------------
+# Configuración
+# ---------------------------------------------------------------------------
+URL_API = "http://127.0.0.1:8000"   # cambiar por la IP del portátil para la demo
+CARPETA = Path(__file__).parent
 
-st.title("Xat amb intel·ligència artificial")
-st.write("Escriu un missatge per consultar el model local.")
+# Semáforo: decil 10 = alto, 7-9 = medio, 1-6 = bajo (igual que riesgo() en Colab)
+COLOR_SEMAFORO = {"ALTO": "#C8372D", "MEDIO": "#D4900F", "BAJO": "#2F9E66"}
+ETIQUETA_SEMAFORO = {"ALTO": "🔴 Alto", "MEDIO": "🟡 Medio", "BAJO": "🟢 Bajo"}
 
-# Inicialitzem l'historial només una vegada per sessió.
-if "historial_ia" not in st.session_state:
-    st.session_state["historial_ia"] = []
+POSICIONES = {"Defensa": "Defender", "Centrocampista": "Midfield",
+              "Delantero": "Attack", "Portero": "Goalkeeper"}
+PIES = {"Derecho": "right", "Izquierdo": "left", "Ambos": "both"}
 
-# Aquest botó elimina l'historial de la sessió actual.
-if st.button("Nova conversa"):
-    st.session_state["historial_ia"] = []
+st.set_page_config(page_title="KneeGuard", page_icon="🦵", layout="wide")
 
-# En cada reexecució tornem a mostrar els missatges guardats.
-# Mostrar l'historial no implica tornar a consultar FastAPI.
-for missatge in st.session_state["historial_ia"]:
-    with st.chat_message(missatge["role"]):
-        st.write(missatge["content"])
 
-        # NOU: si el missatge té temps guardat, el tornem a mostrar.
-        if "temps" in missatge:
-            st.caption(f"⏱️ Temps de resposta: {missatge['temps']:.2f} s")
+def semaforo_de_decil(decil):
+    return "ALTO" if decil == 10 else "MEDIO" if decil >= 7 else "BAJO"
 
-# Retorna el text quan l'usuari envia un missatge.
-text = st.chat_input("Escriu el teu missatge")
 
-if text:
-    if not text.strip():
-        st.warning("Escriu un missatge amb contingut.")
+# ---------------------------------------------------------------------------
+# Estado de la sesión: se inicializa una sola vez por pestaña del navegador
+# ---------------------------------------------------------------------------
+VALORES_INICIALES = {
+    "historial_ia": [],                         # conversación con el asistente
+    "jugador_id": None,                         # jugador elegido en la Plantilla
+    "filtro_semaforo": ["ALTO", "MEDIO", "BAJO"],
+    "ultimo_calculo": None,                     # último resultado del simulador
+}
+for clave, valor in VALORES_INICIALES.items():
+    st.session_state.setdefault(clave, valor)
 
+
+# ---------------------------------------------------------------------------
+# Acceso a datos (con caché). Primero la API; si no responde, ficheros locales.
+# ---------------------------------------------------------------------------
+@st.cache_data(ttl=60, show_spinner=False)
+def api_get(ruta):
+    """GET a la API. Devuelve el JSON, o None si la API o el endpoint no existen."""
+    try:
+        r = requests.get(f"{URL_API}{ruta}", timeout=5)
+        if r.status_code == 200:
+            return r.json()
+    except requests.exceptions.RequestException:
+        pass
+    return None
+
+
+@st.cache_data(show_spinner=False)
+def leer_json_local(nombre):
+    ruta = CARPETA / nombre
+    if ruta.exists():
+        return json.loads(ruta.read_text(encoding="utf-8"))
+    return None
+
+
+@st.cache_data(show_spinner=False)
+def leer_csv_local(nombre):
+    ruta = CARPETA / nombre
+    return pd.read_csv(ruta) if ruta.exists() else None
+
+
+def cargar_estadisticas():
+    datos = api_get("/stats")
+    if datos is not None:
+        return datos, "API"
+    datos = leer_json_local("estadisticas.json")
+    return datos, ("local" if datos is not None else None)
+
+
+def cargar_jugadores():
+    datos = api_get("/players")
+    if datos is not None:
+        return pd.DataFrame(datos), "API"
+    datos = leer_csv_local("jugadores.csv")
+    return datos, ("local" if datos is not None else None)
+
+
+@st.cache_data(ttl=30, show_spinner=False)
+def api_activa():
+    """Comprueba si FastAPI responde (todas las apps FastAPI tienen /openapi.json)."""
+    try:
+        return requests.get(f"{URL_API}/openapi.json", timeout=3).status_code == 200
+    except requests.exceptions.RequestException:
+        return False
+
+
+def aviso_origen(origen, fichero, endpoint):
+    if origen == "local":
+        st.caption(f"Modo local: datos de `{fichero}`. Cuando exista `{endpoint}` en la API, se usará la API.")
+
+
+# ---------------------------------------------------------------------------
+# Barra lateral: estado de la conexión
+# ---------------------------------------------------------------------------
+with st.sidebar:
+    st.title("🦵 KneeGuard")
+    st.caption("Riesgo de lesión de rodilla por jugador y temporada.")
+    if api_activa():
+        st.success("Servidor FastAPI conectado")
     else:
-        nou_missatge = {
-            "role": "user",
-            "content": text
+        st.error("No se puede conectar con FastAPI")
+        st.caption(f"Arrancadlo en la carpeta xat_ia: `py -m uvicorn api:app --reload` (URL: {URL_API})")
+    if st.button("🔄 Recargar datos"):
+        st.cache_data.clear()      # vacía la caché para volver a pedir los datos
+        st.rerun()
+    st.divider()
+    st.caption("Herramienta de apoyo a la decisión, no un diagnóstico médico.")
+
+estadisticas, origen_est = cargar_estadisticas()
+jugadores, origen_jug = cargar_jugadores()
+
+tab_est, tab_plantilla, tab_sim, tab_chat = st.tabs(
+    ["📊 Estadísticas de la IA", "👥 Plantilla", "🧪 Simulador", "💬 Asistente"])
+
+
+# ---------------------------------------------------------------------------
+# Pestaña 1 · Estadísticas de la IA
+# ---------------------------------------------------------------------------
+with tab_est:
+    st.header("¿Qué tal funciona la IA?")
+    if estadisticas is None:
+        st.warning("No hay estadísticas: falta `/stats` en la API y el fichero `estadisticas.json`.")
+    else:
+        aviso_origen(origen_est, "estadisticas.json", "/stats")
+        t = estadisticas["test"]
+        st.write(f"Modelo elegido: **{estadisticas['modelo_elegido']}**. "
+                 "Resultados en las temporadas de test (2023/24 y 2024/25), que el modelo no vio al entrenar.")
+
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Lesiones cubiertas vigilando al 10 %", f"{t['recall_top10']:.0%}",
+                  help="De todas las lesiones de rodilla reales, qué parte está en el 10 % de jugadores con más riesgo.")
+        c2.metric("Veces mejor que al azar", f"×{t['lift_top10']:.1f}",
+                  help="Lift en el top 10 %: cuántas veces más lesiones hay en ese grupo que eligiendo al azar.")
+        c3.metric("ROC-AUC", f"{t['roc_auc']:.2f}", help="0,5 = azar · 1 = perfecto. Mide si el modelo sabe ordenar.")
+        c4.metric("PR-AUC", f"{t['pr_auc']:.3f}", delta=f"azar: {t['tasa_media']:.3f}", delta_color="off",
+                  help="La métrica adecuada cuando la lesión es rara. El azar vale la tasa media de lesión.")
+
+        # Tasa real de lesión por decil, coloreada con el semáforo
+        tasas = estadisticas["tasa_por_decil"]
+        df_dec = pd.DataFrame({"Decil": range(1, len(tasas) + 1), "Se lesionan (de cada 100)": tasas})
+        df_dec["Nivel"] = df_dec["Decil"].map(lambda d: ETIQUETA_SEMAFORO[semaforo_de_decil(d)])
+        fig = px.bar(df_dec, x="Decil", y="Se lesionan (de cada 100)", color="Nivel",
+                     color_discrete_map={ETIQUETA_SEMAFORO[k]: v for k, v in COLOR_SEMAFORO.items()},
+                     text=df_dec["Se lesionan (de cada 100)"].round(1),
+                     title="Cuanto más alto el decil de riesgo, más lesiones reales")
+        fig.update_layout(xaxis=dict(dtick=1), legend_title_text="")
+        st.plotly_chart(fig, width="stretch")
+
+        col_a, col_b = st.columns(2)
+        with col_a:
+            st.subheader("Comparativa de modelos (validación)")
+            comp = pd.DataFrame(estadisticas["comparativa_validacion"])
+            st.dataframe(comp.style.format({"ROC-AUC": "{:.3f}", "PR-AUC": "{:.3f}",
+                                            "Recall top 10%": "{:.1%}", "Lift top 10%": "×{:.2f}"}),
+                         hide_index=True, width="stretch")
+            st.caption("Se eligió el modelo con mayor PR-AUC en validación, criterio fijado de antemano.")
+        with col_b:
+            st.subheader("Qué variables pesan más")
+            imp = (pd.Series(estadisticas["importancia_variables"]).sort_values()
+                   .rename_axis("Variable").reset_index(name="Importancia"))
+            fig_imp = px.bar(imp, x="Importancia", y="Variable", orientation="h")
+            fig_imp.update_traces(marker_color="#0E5A8A")
+            st.plotly_chart(fig_imp, width="stretch")
+            st.caption("Importancia por permutación: cuánto empeora el modelo al desordenar cada variable.")
+
+
+# ---------------------------------------------------------------------------
+# Pestaña 2 · Plantilla
+# ---------------------------------------------------------------------------
+with tab_plantilla:
+    st.header("Jugadores ordenados por riesgo")
+    if jugadores is None:
+        st.info("Todavía no hay jugadores: falta `/players` en la API y el fichero `jugadores.csv`. "
+                "Ejecutad la celda de exportación en Colab y copiad `jugadores.csv` a la carpeta `xat_ia`.")
+    else:
+        aviso_origen(origen_jug, "jugadores.csv", "/players")
+        f1, f2 = st.columns([2, 1])
+        buscar = f1.text_input("Buscar por nombre", placeholder="Escribe parte del nombre…")
+        st.multiselect("Nivel de riesgo", ["ALTO", "MEDIO", "BAJO"], key="filtro_semaforo",
+                       format_func=lambda s: ETIQUETA_SEMAFORO[s])
+        n_max = f2.slider("Mostrar como máximo", 10, 500, 50, step=10)
+
+        vista = jugadores[jugadores["semaforo"].isin(st.session_state["filtro_semaforo"])]
+        if buscar:
+            vista = vista[vista["nombre"].fillna("").str.contains(buscar, case=False)]
+        vista = vista.sort_values("score", ascending=False).head(n_max)
+
+        tabla = vista.assign(
+            Nivel=vista["semaforo"].map(ETIQUETA_SEMAFORO),
+            Edad=vista["age"].round().astype("Int64"),
+            Valor=(vista["valor_mercado"] / 1e6).round(1),
+        )[["nombre", "main_position", "Edad", "Valor", "Nivel", "de_cada_100"]]
+        st.dataframe(tabla.rename(columns={"nombre": "Jugador", "main_position": "Posición",
+                                           "Valor": "Valor (M€)", "de_cada_100": "Se lesionan (de cada 100)"}),
+                     hide_index=True, width="stretch")
+
+        k1, k2, k3 = st.columns(3)
+        k1.metric("Jugadores en la lista", f"{len(jugadores):,}".replace(",", "."))
+        k2.metric("Riesgo alto", int((jugadores["semaforo"] == "ALTO").sum()))
+        k3.metric("Riesgo medio", int((jugadores["semaforo"] == "MEDIO").sum()))
+
+        # Selección de jugador: se guarda en session_state para usarla en el Asistente
+        if not vista.empty:
+            opciones = vista["player_id"].tolist()
+            nombres = dict(zip(vista["player_id"], vista["nombre"].fillna("Sin nombre")))
+            indice = opciones.index(st.session_state["jugador_id"]) if st.session_state["jugador_id"] in opciones else 0
+            elegido = st.selectbox("Ver ficha de", opciones, index=indice, format_func=lambda i: nombres[i])
+            st.session_state["jugador_id"] = elegido
+            j = vista[vista["player_id"] == elegido].iloc[0]
+            with st.container(border=True):
+                st.subheader(f"{ETIQUETA_SEMAFORO[j['semaforo']]} · {j['nombre']}")
+                a, b, c, d = st.columns(4)
+                a.metric("Decil de riesgo", f"{int(j['decil'])} de 10")
+                b.metric("Se lesionan", f"{int(j['de_cada_100'])} de cada 100")
+                c.metric("Lesiones de rodilla previas", int(j["hist_n_knee"]))
+                d.metric("Lesiones (últimas 2 temp.)", int(j["last2_n_inj"]))
+                st.caption("Pregunta por este jugador en la pestaña 💬 Asistente.")
+
+
+# ---------------------------------------------------------------------------
+# Pestaña 3 · Simulador «¿y si…?» (llama a POST /predict)
+# ---------------------------------------------------------------------------
+with tab_sim:
+    st.header("Simulador: ¿y si…?")
+    st.write("Describe un jugador y la IA calcula su nivel de riesgo para la próxima temporada.")
+
+    with st.form("simulador"):
+        c1, c2, c3 = st.columns(3)
+        edad = c1.slider("Edad", 16, 40, 25)
+        posicion = c2.selectbox("Posición", list(POSICIONES))
+        pie = c3.selectbox("Pie", list(PIES))
+        valor = c1.number_input("Valor de mercado (M€)", 0.01, 200.0, 5.0, step=0.5)
+        altura = c2.slider("Altura (cm)", 160, 205, 182)
+        lesiones_previas = c3.slider("Lesiones de cualquier tipo en su carrera", 0, 30, 2)
+
+        st.markdown("**Rodilla**")
+        r1, r2, r3 = st.columns(3)
+        tuvo_rodilla = r1.toggle("Se ha lesionado la rodilla alguna vez")
+        hace = r2.slider("¿Hace cuántas temporadas fue la última?", 1, 10, 1, disabled=not tuvo_rodilla)
+        cruzado = r3.toggle("Fue de ligamento cruzado", disabled=not tuvo_rodilla)
+
+        st.markdown("**Temporada pasada**")
+        p1, p2 = st.columns(2)
+        lesiones_pasada = p1.slider("Lesiones la temporada pasada", 0, 10, 0)
+        dias_pasada = p2.slider("Días de baja la temporada pasada", 0, 365, 0)
+
+        calcular = st.form_submit_button("Calcular riesgo", type="primary")
+
+    if calcular:
+        # Mismos nombres de variables que el modelo; lo que no se indica vale 0 (sin lesiones)
+        jugador = {
+            "age": edad, "height": altura, "main_position": POSICIONES[posicion], "foot": PIES[pie],
+            "log_mv": math.log10(valor * 1_000_000),
+            "hist_n_inj": max(lesiones_previas, lesiones_pasada), "prev_n_inj": lesiones_pasada,
+            "prev_days": dias_pasada, "last2_n_inj": lesiones_pasada, "last2_days": dias_pasada,
         }
+        if tuvo_rodilla:
+            jugador.update({"knee_history": 1, "seasons_since_knee": hace, "hist_n_knee": 1,
+                            "hist_n_acl": int(cruzado)})
+            if hace == 1:
+                jugador.update({"prev_n_knee": 1, "prev_n_acl": int(cruzado), "last2_n_knee": 1,
+                                "last2_n_acl": int(cruzado)})
+            elif hace == 2:
+                jugador.update({"last2_n_knee": 1, "last2_n_acl": int(cruzado)})
+        try:
+            r = requests.post(f"{URL_API}/predict", json=jugador, timeout=10)
+            if r.status_code == 404:
+                st.warning("El endpoint `/predict` todavía no existe en la API.")
+            else:
+                r.raise_for_status()
+                st.session_state["ultimo_calculo"] = r.json()
+        except requests.exceptions.ConnectionError:
+            st.error("No se puede conectar con FastAPI.")
+        except requests.exceptions.RequestException:
+            st.error("La API ha devuelto un error al calcular el riesgo.")
 
-        # Preparem una llista nova amb l'historial i la pregunta.
-        # Encara no modifiquem l'historial guardat.
-        conversa = (
-            st.session_state["historial_ia"] + [nou_missatge]
-        )
+    resultado = st.session_state["ultimo_calculo"]
+    if resultado:
+        nivel = resultado.get("semaforo") or semaforo_de_decil(resultado["decil"])
+        with st.container(border=True):
+            st.subheader(ETIQUETA_SEMAFORO[nivel])
+            a, b = st.columns(2)
+            a.metric("Decil de riesgo", f"{resultado['decil']} de 10")
+            b.metric("Jugadores así que se lesionan", f"{resultado['de_cada_100']} de cada 100")
+            st.caption("Es la tasa real de lesión de los jugadores de ese decil en las temporadas de test.")
 
-        # NOU: a FastAPI només li enviem "role" i "content",
-        # sense el camp "temps" que fem servir només a la interfície.
-        conversa_api = [
-            {"role": m["role"], "content": m["content"]}
-            for m in conversa
-        ]
+
+# ---------------------------------------------------------------------------
+# Pestaña 4 · Asistente (chat con Ollama a través de la API)
+# ---------------------------------------------------------------------------
+with tab_chat:
+    st.header("Asistente de prevención")
+    st.write("Pregunta sobre prevención de lesiones de rodilla o sobre el jugador elegido en la Plantilla.")
+
+    jugador_ctx = None
+    if jugadores is not None and st.session_state["jugador_id"] is not None:
+        fila = jugadores[jugadores["player_id"] == st.session_state["jugador_id"]]
+        if not fila.empty:
+            jugador_ctx = fila.iloc[0]
+    usar_ctx = st.toggle(f"Incluir los datos de {jugador_ctx['nombre']}" if jugador_ctx is not None
+                         else "Incluir los datos del jugador elegido", value=jugador_ctx is not None,
+                         disabled=jugador_ctx is None)
+
+    if st.button("Nueva conversación"):
+        st.session_state["historial_ia"] = []
+
+    for m in st.session_state["historial_ia"]:
+        with st.chat_message(m["role"]):
+            st.write(m["content"])
+            if "temps" in m:
+                st.caption(f"⏱️ Tiempo de respuesta: {m['temps']:.2f} s")
+
+    texto = st.chat_input("Escribe tu pregunta")
+    if texto and texto.strip():
+        nuevo = {"role": "user", "content": texto}
+        conversa = st.session_state["historial_ia"] + [nuevo]
+        conversa_api = [{"role": m["role"], "content": m["content"]} for m in conversa]
+
+        # El contexto del jugador se añade solo al mensaje que se envía, no al que se muestra
+        if usar_ctx and jugador_ctx is not None:
+            ctx = (f"[Datos del jugador {jugador_ctx['nombre']}: edad {jugador_ctx['age']:.0f}, "
+                   f"posición {jugador_ctx['main_position']}, riesgo {jugador_ctx['semaforo']} "
+                   f"(decil {int(jugador_ctx['decil'])}/10, {int(jugador_ctx['de_cada_100'])} de cada 100 "
+                   f"se lesionan), lesiones de rodilla previas {int(jugador_ctx['hist_n_knee'])}, "
+                   f"lesiones en las 2 últimas temporadas {int(jugador_ctx['last2_n_inj'])}.]\n")
+            conversa_api[-1]["content"] = ctx + texto
 
         with st.chat_message("user"):
-            st.write(text)
-
+            st.write(texto)
         try:
-            # El model pot necessitar temps per generar la resposta.
-            with st.spinner("El model està generant la resposta..."):
-                t0 = time.time()  # NOU: instant abans d'enviar la petició
-                resposta = requests.post(
-                    URL_API,
-                    json={"missatges": conversa_api},
-                    timeout=150
-                )
-                t1 = time.time()  # NOU: instant en què arriba la resposta
-
-            temps = t1 - t0  # NOU: segons que ha trigat a contestar
-
-            # Aquests errors del backend inclouen un missatge de text.
-            if resposta.status_code in (400, 502):
-                dades_error = resposta.json()
-                st.error(dades_error["detail"])
-
-            elif resposta.status_code == 422:
-                st.error(
-                    "La conversa enviada no té el format esperat."
-                )
-
+            with st.spinner("El modelo está generando la respuesta…"):
+                t0 = time.time()
+                r = requests.post(f"{URL_API}/xat", json={"missatges": conversa_api}, timeout=150)
+                temps = time.time() - t0
+            if r.status_code in (400, 502):
+                st.error(r.json()["detail"])
+            elif r.status_code == 422:
+                st.error("La conversación enviada no tiene el formato esperado.")
             else:
-                resposta.raise_for_status()
-                dades = resposta.json()
-
-                missatge_assistent = {
-                    "role": "assistant",
-                    "content": dades["resposta"],
-                    "temps": temps  # NOU: guardem el temps amb la resposta
-                }
-
-                # Guardem la pregunta i la resposta només
-                # quan la consulta ha acabat correctament.
-                st.session_state["historial_ia"] = (
-                    conversa + [missatge_assistent]
-                )
-
+                r.raise_for_status()
+                respuesta = {"role": "assistant", "content": r.json()["resposta"], "temps": temps}
+                st.session_state["historial_ia"] = conversa + [respuesta]
                 with st.chat_message("assistant"):
-                    st.write(dades["resposta"])
-                    # NOU: mostrem el temps sota la resposta
-                    st.caption(f"⏱️ Temps de resposta: {temps:.2f} s")
-
+                    st.write(respuesta["content"])
+                    st.caption(f"⏱️ Tiempo de respuesta: {temps:.2f} s")
         except requests.exceptions.Timeout:
-            st.error("S'ha superat el temps d'espera de la consulta.")
-
+            st.error("Se ha superado el tiempo de espera.")
         except requests.exceptions.ConnectionError:
-            st.error(
-                "No s'ha pogut connectar amb FastAPI. "
-                "Comprova que el backend estigui en funcionament."
-            )
-
+            st.error("No se puede conectar con FastAPI. Comprueba que el backend esté en marcha.")
         except requests.exceptions.RequestException:
-            st.error("S'ha produït un error en la consulta.")
+            st.error("Se ha producido un error en la consulta.")
