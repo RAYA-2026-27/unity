@@ -15,7 +15,7 @@ Ejecutar (con api.py y Ollama en marcha):
 Elementos de Streamlit que usa (y para qué), según el enunciado:
     - Visualización de datos: st.metric, st.dataframe, gráficas de Plotly.
     - Widgets: sliders, selectbox, multiselect, toggles, botones.
-    - Chat bot: st.chat_input + st.chat_message, conectado a la API (Ollama).
+    - Chat bot: st.chat_input + st.chat_message, conectado a /chat de la API (Ollama).
     - Estado de sesión: jugador elegido, filtros, historial del chat, último cálculo.
     - Caché: st.cache_data para no repetir llamadas a la API ni lecturas de ficheros.
     - (Persistencia con SQLite y GPS: pendientes, en otras pestañas.)
@@ -365,23 +365,19 @@ with tab_chat:
         conversa = st.session_state["historial_ia"] + [nuevo]
         conversa_api = [{"role": m["role"], "content": m["content"]} for m in conversa]
 
-        # El contexto del jugador se añade solo al mensaje que se envía, no al que se muestra
+        # La API (/chat) añade ella misma los datos del jugador si le pasamos su player_id
+        peticion = {"missatges": conversa_api}
         if usar_ctx and jugador_ctx is not None:
-            ctx = (f"[Datos del jugador {jugador_ctx['nombre']}: edad {jugador_ctx['age']:.0f}, "
-                   f"posición {jugador_ctx['main_position']}, riesgo {jugador_ctx['semaforo']} "
-                   f"(decil {int(jugador_ctx['decil'])}/10, {int(jugador_ctx['de_cada_100'])} de cada 100 "
-                   f"se lesionan), lesiones de rodilla previas {int(jugador_ctx['hist_n_knee'])}, "
-                   f"lesiones en las 2 últimas temporadas {int(jugador_ctx['last2_n_inj'])}.]\n")
-            conversa_api[-1]["content"] = ctx + texto
+            peticion["player_id"] = int(jugador_ctx["player_id"])
 
         with st.chat_message("user"):
             st.write(texto)
         try:
             with st.spinner("El modelo está generando la respuesta…"):
                 t0 = time.time()
-                r = requests.post(f"{URL_API}/xat", json={"missatges": conversa_api}, timeout=150)
+                r = requests.post(f"{URL_API}/chat", json=peticion, timeout=150)
                 temps = time.time() - t0
-            if r.status_code in (400, 502):
+            if r.status_code in (400, 404, 502):
                 st.error(r.json()["detail"])
             elif r.status_code == 422:
                 st.error("La conversación enviada no tiene el formato esperado.")
