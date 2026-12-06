@@ -18,12 +18,16 @@ Elementos de Streamlit que usa (y para qué), según el enunciado:
     - Chat bot: st.chat_input + st.chat_message, conectado a /chat de la API (Ollama).
     - Estado de sesión: jugador elegido, filtros, historial del chat, último cálculo.
     - Caché: st.cache_data para no repetir llamadas a la API ni lecturas de ficheros.
-    - (Persistencia con SQLite y GPS: pendientes, en otras pestañas.)
+    - Persistencia entre sesiones: base de datos SQLite (kneeguard.db) con los
+      planes de prevención de cada jugador; siguen ahí aunque se cierre la app.
 """
 
 import json
 import math
+import sqlite3
 import time
+from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -48,6 +52,74 @@ POSICIONES = {"Defensa": "Defender", "Centrocampista": "Midfield",
 PIES = {"Derecho": "right", "Izquierdo": "left", "Ambos": "both"}
 
 st.set_page_config(page_title="KneeGuard", layout="wide")
+
+
+# ---------------------------------------------------------------------------
+# Persistencia entre sesiones: base de datos SQLite con los planes de prevención
+# ---------------------------------------------------------------------------
+# El fichero kneeguard.db se crea solo la primera vez, en esta misma carpeta.
+# A diferencia de st.session_state (que se pierde al cerrar la pestaña),
+# lo que se guarda aquí sigue disponible en cualquier sesión futura.
+RUTA_DB = CARPETA / "kneeguard.db"
+
+EJERCICIOS = ["FIFA 11+ (calentamiento preventivo)", "Fuerza excéntrica (isquiotibiales y cuádriceps)",
+              "Propiocepción y equilibrio", "Técnica de salto y aterrizaje",
+              "Control de carga y minutos", "Revisión con fisioterapia"]
+RESPONSABLES = ["Preparador físico", "Fisioterapeuta", "Médico", "Readaptador"]
+ESTADOS = ["Pendiente", "En curso", "Completado"]
+
+
+def conectar():
+    """Abre la base de datos y crea la tabla si todavía no existe."""
+    con = sqlite3.connect(RUTA_DB)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS planes (
+            player_id   INTEGER PRIMARY KEY,   -- un plan por jugador
+            nombre      TEXT NOT NULL,
+            semaforo    TEXT,
+            ejercicios  TEXT,                  -- lista guardada como JSON
+            responsable TEXT,
+            estado      TEXT,
+            notas       TEXT,
+            actualizado TEXT
+        )""")
+    return con
+
+
+def leer_plan(player_id):
+    with closing(conectar()) as con:
+        fila = con.execute("SELECT ejercicios, responsable, estado, notas, actualizado "
+                           "FROM planes WHERE player_id = ?", (int(player_id),)).fetchone()
+    if fila is None:
+        return None
+    return {"ejercicios": json.loads(fila[0] or "[]"), "responsable": fila[1],
+            "estado": fila[2], "notas": fila[3] or "", "actualizado": fila[4]}
+
+
+def guardar_plan(player_id, nombre, semaforo, ejercicios, responsable, estado, notas):
+    """Crea el plan del jugador o lo actualiza si ya existía."""
+    ahora = datetime.now().strftime("%d/%m/%Y %H:%M")
+    with closing(conectar()) as con, con:   # el segundo "con" confirma (commit) los cambios
+        con.execute("""
+            INSERT INTO planes (player_id, nombre, semaforo, ejercicios, responsable, estado, notas, actualizado)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(player_id) DO UPDATE SET
+                nombre = excluded.nombre, semaforo = excluded.semaforo,
+                ejercicios = excluded.ejercicios, responsable = excluded.responsable,
+                estado = excluded.estado, notas = excluded.notas, actualizado = excluded.actualizado
+        """, (int(player_id), nombre, semaforo, json.dumps(ejercicios, ensure_ascii=False),
+              responsable, estado, notas, ahora))
+
+
+def borrar_plan(player_id):
+    with closing(conectar()) as con, con:
+        con.execute("DELETE FROM planes WHERE player_id = ?", (int(player_id),))
+
+
+def leer_todos_los_planes():
+    with closing(conectar()) as con:
+        return pd.read_sql_query("SELECT * FROM planes ORDER BY actualizado DESC", con)
+
 
 
 def semaforo_de_decil(decil):
@@ -158,8 +230,8 @@ with st.sidebar:
 estadisticas, origen_est = cargar_estadisticas()
 jugadores, origen_jug = cargar_jugadores()
 
-tab_est, tab_plantilla, tab_sim, tab_chat = st.tabs(
-    ["Estadísticas de la IA", "Plantilla", "Simulador", "Asistente"])
+tab_est, tab_plantilla, tab_planes, tab_sim, tab_chat = st.tabs(
+    ["Estadísticas de la IA", "Plantilla", "Planes de prevención", "Simulador", "Asistente"])
 
 
 # ---------------------------------------------------------------------------
@@ -265,9 +337,69 @@ with tab_plantilla:
                 d.metric("Lesiones (últimas 2 temp.)", int(j["last2_n_inj"]))
                 st.caption("Pregunta por este jugador en la pestaña Asistente.")
 
+            # Plan de prevención del jugador (se guarda en SQLite)
+            plan = leer_plan(elegido)
+            with st.container(border=True):
+                st.subheader("Plan de prevención")
+                if plan:
+                    st.caption(f"Guardado por última vez el {plan['actualizado']}.")
+                else:
+                    st.caption("Este jugador todavía no tiene plan.")
+                with st.form(f"plan_{elegido}"):
+                    ejercicios = st.multiselect(
+                        "Ejercicios", EJERCICIOS,
+                        default=[e for e in (plan["ejercicios"] if plan else []) if e in EJERCICIOS])
+                    c1, c2 = st.columns(2)
+                    responsable = c1.selectbox(
+                        "Responsable", RESPONSABLES,
+                        index=RESPONSABLES.index(plan["responsable"]) if plan and plan["responsable"] in RESPONSABLES else 0)
+                    estado = c2.selectbox(
+                        "Estado", ESTADOS,
+                        index=ESTADOS.index(plan["estado"]) if plan and plan["estado"] in ESTADOS else 0)
+                    notas = st.text_area("Notas", value=plan["notas"] if plan else "",
+                                         placeholder="Ej.: molestias leves tras el partido, revisar el jueves")
+                    if st.form_submit_button("Guardar plan", type="primary"):
+                        guardar_plan(elegido, j["nombre"], j["semaforo"], ejercicios, responsable, estado, notas)
+                        st.success("Plan guardado. Seguirá aquí aunque cierres la app.")
+
 
 # ---------------------------------------------------------------------------
-# Pestaña 3 · Simulador «¿y si…?» (llama a POST /predict)
+# Pestaña 3 · Planes de prevención (lee la base de datos SQLite)
+# ---------------------------------------------------------------------------
+with tab_planes:
+    st.header("Planes de prevención guardados")
+    st.write("Se guardan en una base de datos (SQLite, fichero `kneeguard.db`): siguen aquí "
+             "aunque cierres la app o reinicies el ordenador.")
+    planes = leer_todos_los_planes()
+    if planes.empty:
+        st.info("Todavía no hay planes. Crea uno desde la ficha de un jugador en la pestaña Plantilla.")
+    else:
+        k1, k2, k3 = st.columns(3)
+        k1.metric("Planes", len(planes))
+        k2.metric("En curso", int((planes["estado"] == "En curso").sum()))
+        k3.metric("Completados", int((planes["estado"] == "Completado").sum()))
+
+        tabla_planes = pd.DataFrame({
+            "Jugador": planes["nombre"],
+            "Riesgo": planes["semaforo"].map(ETIQUETA_SEMAFORO),
+            "Ejercicios": planes["ejercicios"].map(lambda t: ", ".join(json.loads(t or "[]"))),
+            "Responsable": planes["responsable"],
+            "Estado": planes["estado"],
+            "Notas": planes["notas"],
+            "Última modificación": planes["actualizado"],
+        })
+        st.dataframe(tabla_planes, hide_index=True, width="stretch")
+
+        with st.expander("Borrar un plan"):
+            nombres_planes = dict(zip(planes["player_id"], planes["nombre"]))
+            a_borrar = st.selectbox("Plan", list(nombres_planes), format_func=lambda i: nombres_planes[i])
+            if st.button("Borrar plan"):
+                borrar_plan(a_borrar)
+                st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# Pestaña 4 · Simulador «¿y si…?» (llama a POST /predict)
 # ---------------------------------------------------------------------------
 with tab_sim:
     st.header("Simulador: ¿y si…?")
@@ -335,7 +467,7 @@ with tab_sim:
 
 
 # ---------------------------------------------------------------------------
-# Pestaña 4 · Asistente (chat con Ollama a través de la API)
+# Pestaña 5 · Asistente (chat con Ollama a través de la API)
 # ---------------------------------------------------------------------------
 with tab_chat:
     st.header("Asistente de prevención")
