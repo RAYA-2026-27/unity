@@ -20,6 +20,7 @@ Elementos de Streamlit que usa (y para qué), según el enunciado:
     - Caché: st.cache_data para no repetir llamadas a la API ni lecturas de ficheros.
     - Persistencia entre sesiones: base de datos SQLite (kneeguard.db) con los
       planes de prevención de cada jugador; siguen ahí aunque se cierre la app.
+    - Campo: seguimiento GPS simulado (animación de Plotly) y mapa de calor por jugador.
 """
 
 import json
@@ -30,6 +31,7 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import requests
@@ -134,6 +136,7 @@ VALORES_INICIALES = {
     "jugador_id": None,                         # jugador elegido en la Plantilla
     "filtro_semaforo": ["ALTO", "MEDIO", "BAJO"],
     "ultimo_calculo": None,                     # último resultado del simulador
+    "semilla_equipo": 7,                        # equipo de ejemplo de la pestaña Campo
 }
 for clave, valor in VALORES_INICIALES.items():
     st.session_state.setdefault(clave, valor)
@@ -230,8 +233,8 @@ with st.sidebar:
 estadisticas, origen_est = cargar_estadisticas()
 jugadores, origen_jug = cargar_jugadores()
 
-tab_est, tab_plantilla, tab_planes, tab_sim, tab_chat = st.tabs(
-    ["Estadísticas de la IA", "Plantilla", "Planes de prevención", "Simulador", "Asistente"])
+tab_est, tab_plantilla, tab_planes, tab_campo, tab_sim, tab_chat = st.tabs(
+    ["Estadísticas de la IA", "Plantilla", "Planes de prevención", "Campo", "Simulador", "Asistente"])
 
 
 # ---------------------------------------------------------------------------
@@ -399,7 +402,135 @@ with tab_planes:
 
 
 # ---------------------------------------------------------------------------
-# Pestaña 4 · Simulador «¿y si…?» (llama a POST /predict)
+# Pestaña 4 · Campo: seguimiento GPS SIMULADO y mapa de calor
+# ---------------------------------------------------------------------------
+# No tenemos GPS real de los jugadores: generamos posiciones de ejemplo alrededor
+# de la zona de cada posición. Con chalecos GPS del club se vería igual.
+LARGO, ANCHO = 105, 68          # medidas del campo en metros
+POSICION_ES = {"Goalkeeper": "Portero", "Defender": "Defensa",
+               "Midfield": "Centrocampista", "Attack": "Delantero"}
+# Formación 4-3-3: zona base (x, y) de cada puesto y cuánto se mueve (radio x, radio y)
+FORMACION = {
+    "Goalkeeper": [(6, 34)],
+    "Defender": [(26, 10), (22, 26), (22, 42), (26, 58)],
+    "Midfield": [(48, 17), (44, 34), (48, 51)],
+    "Attack": [(74, 12), (80, 34), (74, 56)],
+}
+MOVILIDAD = {"Goalkeeper": (4, 7), "Defender": (12, 8), "Midfield": (16, 11), "Attack": (14, 11)}
+
+
+def elegir_equipo(jug, semilla):
+    """11 jugadores de ejemplo en 4-3-3. Se eligen más a menudo jugadores en rojo y
+    amarillo para que la demo muestre los tres niveles del semáforo."""
+    peso = jug["semaforo"].map({"ALTO": 6.0, "MEDIO": 2.0, "BAJO": 1.0})
+    filas = []
+    for i, (pos, puestos) in enumerate(FORMACION.items()):
+        cand = jug[jug["main_position"] == pos]
+        elegidos = cand.sample(len(puestos), weights=peso[cand.index], random_state=semilla + i)
+        for (bx, by), (_, fila) in zip(puestos, elegidos.iterrows()):
+            filas.append({**fila.to_dict(), "base_x": bx, "base_y": by})
+    equipo = pd.DataFrame(filas)
+    equipo["dorsal"] = range(1, len(equipo) + 1)
+    return equipo
+
+
+@st.cache_data(show_spinner=False)
+def simular_gps(ids, posiciones, bases, semilla, minutos=90, puntos_por_minuto=25):
+    """Trayectoria simulada de cada jugador: un paseo aleatorio que siempre vuelve
+    hacia su zona (proceso de Ornstein-Uhlenbeck). Devuelve una fila por punto GPS."""
+    rng = np.random.default_rng(semilla)
+    n = minutos * puntos_por_minuto
+    filas = []
+    for pid, pos, (bx, by) in zip(ids, posiciones, bases):
+        rx, ry = MOVILIDAD[pos]
+        x, y = float(bx), float(by)
+        for t in range(n):
+            x += 0.15 * (bx - x) + rng.normal(0, rx * 0.25)
+            y += 0.15 * (by - y) + rng.normal(0, ry * 0.25)
+            x, y = min(max(x, 1), LARGO - 1), min(max(y, 1), ANCHO - 1)
+            filas.append((pid, t // puntos_por_minuto + 1, x, y))
+    return pd.DataFrame(filas, columns=["player_id", "minuto", "x", "y"])
+
+
+def dibujar_campo(fig):
+    """Líneas del campo de fútbol sobre una figura de Plotly."""
+    linea = dict(color="rgba(255,255,255,0.75)", width=2)
+    formas = [
+        dict(type="rect", x0=0, y0=0, x1=LARGO, y1=ANCHO),
+        dict(type="line", x0=LARGO / 2, y0=0, x1=LARGO / 2, y1=ANCHO),
+        dict(type="circle", x0=LARGO / 2 - 9.15, y0=ANCHO / 2 - 9.15, x1=LARGO / 2 + 9.15, y1=ANCHO / 2 + 9.15),
+        dict(type="rect", x0=0, y0=13.85, x1=16.5, y1=54.15),
+        dict(type="rect", x0=LARGO - 16.5, y0=13.85, x1=LARGO, y1=54.15),
+        dict(type="rect", x0=0, y0=24.85, x1=5.5, y1=43.15),
+        dict(type="rect", x0=LARGO - 5.5, y0=24.85, x1=LARGO, y1=43.15),
+    ]
+    for f in formas:
+        fig.add_shape(**f, line=linea, layer="below" if f["type"] != "line" else "above")
+    fig.update_xaxes(range=[-2, LARGO + 2], visible=False)
+    fig.update_yaxes(range=[-2, ANCHO + 2], visible=False, scaleanchor="x", scaleratio=1)
+    fig.update_layout(plot_bgcolor="#2E7D4F", paper_bgcolor="rgba(0,0,0,0)",
+                      margin=dict(l=10, r=10, t=40, b=10))
+    return fig
+
+
+with tab_campo:
+    st.header("Campo: seguimiento y zonas de carga")
+    st.warning("Datos GPS simulados para la demo. Con los chalecos GPS de un club, esta vista mostraría "
+               "las posiciones reales. El mapa de calor indica dónde acumula carga el jugador: "
+               "el modelo predice el riesgo de la temporada, no dónde ocurrirá una lesión.")
+    if jugadores is None:
+        st.info("Hace falta la lista de jugadores (`/players` o `jugadores.csv`).")
+    else:
+        if st.button("Otro equipo de ejemplo"):
+            st.session_state["semilla_equipo"] += 1
+        semilla = st.session_state["semilla_equipo"]
+        equipo = elegir_equipo(jugadores, semilla)
+        gps = simular_gps(tuple(equipo["player_id"]), tuple(equipo["main_position"]),
+                          tuple(zip(equipo["base_x"], equipo["base_y"])), semilla)
+        gps = gps.merge(equipo[["player_id", "nombre", "dorsal", "semaforo", "main_position"]], on="player_id")
+        gps["Nivel"] = gps["semaforo"].map(ETIQUETA_SEMAFORO)
+        gps["Posición"] = gps["main_position"].map(POSICION_ES)
+
+        # 1) Partido en movimiento: una posición por minuto, con botón de Play
+        por_minuto = gps.groupby(["minuto", "player_id"], as_index=False).last()
+        fig_mov = px.scatter(
+            por_minuto, x="x", y="y", animation_frame="minuto", animation_group="player_id",
+            color="Nivel", text="dorsal", hover_name="nombre",
+            hover_data={"Posición": True, "x": False, "y": False, "dorsal": False, "minuto": False, "Nivel": True},
+            color_discrete_map={ETIQUETA_SEMAFORO[k]: v for k, v in COLOR_SEMAFORO.items()},
+            category_orders={"Nivel": ["Alto", "Medio", "Bajo"]},
+            title="Partido simulado: pulsa Play para ver a los jugadores moverse")
+        fig_mov.update_traces(marker=dict(size=22, line=dict(color="white", width=2)),
+                              textfont=dict(color="white", size=11))
+        fig_mov.layout.updatemenus[0].buttons[0].args[1]["frame"]["duration"] = 150
+        st.plotly_chart(dibujar_campo(fig_mov), width="stretch", theme=None)
+
+        # 2) Mapa de calor del jugador elegido
+        st.subheader("Mapa de calor de un jugador")
+        nombres_eq = dict(zip(equipo["player_id"], equipo["dorsal"].astype(str) + " · " + equipo["nombre"]))
+        pid = st.selectbox("Jugador", list(nombres_eq), format_func=lambda i: nombres_eq[i])
+        jug_eq = equipo[equipo["player_id"] == pid].iloc[0]
+        pts = gps[gps["player_id"] == pid]
+
+        pasos = np.hypot(pts["x"].diff(), pts["y"].diff()).fillna(0)
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Riesgo de rodilla", f"{ETIQUETA_SEMAFORO[jug_eq['semaforo']]} · {int(jug_eq['de_cada_100'])} de cada 100")
+        c2.metric("Distancia recorrida (simulada)", f"{pasos.sum() / 1000:.1f} km")
+        c3.metric("Posición", POSICION_ES[jug_eq["main_position"]])
+
+        color = COLOR_SEMAFORO[jug_eq["semaforo"]]
+        fig_calor = px.density_contour(pts, x="x", y="y", nbinsx=30, nbinsy=20,
+                                       title=f"Dónde acumula carga {jug_eq['nombre']}")
+        fig_calor.update_traces(
+            contours_coloring="fill", line_width=0, ncontours=12, showscale=False, hoverinfo="skip",
+            colorscale=[[0, "rgba(46,125,79,0)"], [0.2, "rgba(255,255,255,0.18)"], [1, color]])
+        st.plotly_chart(dibujar_campo(fig_calor), width="stretch", theme=None)
+        st.caption("Cuanto más intenso el color, más tiempo pasa el jugador en esa zona. El color es el de su "
+                   "nivel de riesgo: así el preparador ve de un vistazo quién está en rojo y dónde trabaja más.")
+
+
+# ---------------------------------------------------------------------------
+# Pestaña 5 · Simulador «¿y si…?» (llama a POST /predict)
 # ---------------------------------------------------------------------------
 with tab_sim:
     st.header("Simulador: ¿y si…?")
@@ -467,7 +598,7 @@ with tab_sim:
 
 
 # ---------------------------------------------------------------------------
-# Pestaña 5 · Asistente (chat con Ollama a través de la API)
+# Pestaña 6 · Asistente (chat con Ollama a través de la API)
 # ---------------------------------------------------------------------------
 with tab_chat:
     st.header("Asistente de prevención")
