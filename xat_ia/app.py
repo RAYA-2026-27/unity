@@ -538,7 +538,7 @@ with tab_sim:
     st.header("Simulador: ¿y si…?")
     st.write("Describe un jugador y la IA calcula su nivel de riesgo para la próxima temporada.")
 
-    with st.form("simulador"):
+    with st.container(border=True):
         c1, c2, c3 = st.columns(3)
         edad = c1.slider("Edad", 16, 40, 25)
         posicion = c2.selectbox("Posición", list(POSICIONES))
@@ -550,16 +550,15 @@ with tab_sim:
         st.markdown("**Rodilla**")
         r1, r2, r3 = st.columns(3)
         tuvo_rodilla = r1.toggle("Se ha lesionado la rodilla alguna vez")
-        hace = r2.slider("¿Hace cuántas temporadas fue la última?", 1, 10, 1)
-        cruzado = r3.toggle("Fue de ligamento cruzado")
-        st.caption("Las dos últimas opciones solo cuentan si marcas que se ha lesionado la rodilla.")
+        hace = r2.slider("¿Hace cuántas temporadas fue la última?", 1, 10, 1, disabled=not tuvo_rodilla)
+        cruzado = r3.toggle("Fue de ligamento cruzado", disabled=not tuvo_rodilla)
 
         st.markdown("**Temporada pasada**")
         p1, p2 = st.columns(2)
         lesiones_pasada = p1.slider("Lesiones la temporada pasada", 0, 10, 0)
         dias_pasada = p2.slider("Días de baja la temporada pasada", 0, 365, 0)
 
-        calcular = st.form_submit_button("Calcular riesgo", type="primary")
+        calcular = st.button("Calcular riesgo", type="primary")
 
     if calcular:
         # Mismos nombres de variables que el modelo; lo que no se indica vale 0 (sin lesiones)
