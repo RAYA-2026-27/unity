@@ -241,7 +241,7 @@ tab_est, tab_plantilla, tab_planes, tab_campo, tab_sim, tab_chat = st.tabs(
 # Pestaña 1 · Estadísticas de la IA
 # ---------------------------------------------------------------------------
 with tab_est:
-    st.header("¿Qué tal funciona la IA?")
+    st.header("Fiabilidad del modelo")
     if estadisticas is None:
         st.warning("No hay estadísticas: falta `/stats` en la API y el fichero `estadisticas.json`.")
     else:
@@ -335,10 +335,12 @@ with tab_plantilla:
                 st.subheader(f"{j['nombre']} · {TITULO_SEMAFORO[j['semaforo']]}")
                 a, b, c, d = st.columns(4)
                 a.metric("Decil de riesgo", f"{int(j['decil'])} de 10")
-                b.metric("Se lesionan", f"{int(j['de_cada_100'])} de cada 100")
+                b.metric("Jugadores como él que se lesionan", f"{int(j['de_cada_100'])} de cada 100",
+                         help="Tasa real de lesión de rodilla de los jugadores de su mismo decil en las temporadas de test.")
                 c.metric("Lesiones de rodilla previas", int(j["hist_n_knee"]))
                 d.metric("Lesiones (últimas 2 temp.)", int(j["last2_n_inj"]))
-                st.caption("Pregunta por este jugador en la pestaña Asistente.")
+                st.caption("De cada 100 jugadores con un riesgo parecido al suyo, tantos se lesionaron la rodilla. "
+                           "Pregunta por este jugador en la pestaña Asistente.")
 
             # Plan de prevención del jugador (se guarda en SQLite)
             plan = leer_plan(elegido)
