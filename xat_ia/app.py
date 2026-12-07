@@ -550,8 +550,9 @@ with tab_sim:
         st.markdown("**Rodilla**")
         r1, r2, r3 = st.columns(3)
         tuvo_rodilla = r1.toggle("Se ha lesionado la rodilla alguna vez")
-        hace = r2.slider("¿Hace cuántas temporadas fue la última?", 1, 10, 1, disabled=not tuvo_rodilla)
-        cruzado = r3.toggle("Fue de ligamento cruzado", disabled=not tuvo_rodilla)
+        hace = r2.slider("¿Hace cuántas temporadas fue la última?", 1, 10, 1)
+        cruzado = r3.toggle("Fue de ligamento cruzado")
+        st.caption("Las dos últimas opciones solo cuentan si marcas que se ha lesionado la rodilla.")
 
         st.markdown("**Temporada pasada**")
         p1, p2 = st.columns(2)
