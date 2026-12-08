@@ -1,15 +1,15 @@
 {
   "jugadores": [
-    {"player_id": 1001, "nombre": "Marcos Vidal", "main_position": "Goalkeeper", "age": 24.0, "valor_mercado": 12000000, "decil": 3, "semaforo": "BAJO", "de_cada_100": 3, "score": 0.22, "hist_n_knee": 0, "last2_n_inj": 0},
-    {"player_id": 1002, "nombre": "Iker Soler", "main_position": "Defender", "age": 27.1, "valor_mercado": 18000000, "decil": 8, "semaforo": "MEDIO", "de_cada_100": 8, "score": 0.72, "hist_n_knee": 1, "last2_n_inj": 2},
-    {"player_id": 1003, "nombre": "Joel Costa", "main_position": "Defender", "age": 22.4, "valor_mercado": 9000000, "decil": 4, "semaforo": "BAJO", "de_cada_100": 4, "score": 0.31, "hist_n_knee": 0, "last2_n_inj": 1},
-    {"player_id": 1004, "nombre": "Álex Roca", "main_position": "Defender", "age": 29.0, "valor_mercado": 14000000, "decil": 10, "semaforo": "ALTO", "de_cada_100": 12, "score": 0.91, "hist_n_knee": 2, "last2_n_inj": 3},
-    {"player_id": 1005, "nombre": "Nico Serra", "main_position": "Defender", "age": 25.7, "valor_mercado": 11000000, "decil": 6, "semaforo": "BAJO", "de_cada_100": 6, "score": 0.48, "hist_n_knee": 1, "last2_n_inj": 1},
-    {"player_id": 1006, "nombre": "Pau Ferrer", "main_position": "Midfield", "age": 21.8, "valor_mercado": 16000000, "decil": 7, "semaforo": "MEDIO", "de_cada_100": 7, "score": 0.66, "hist_n_knee": 0, "last2_n_inj": 2},
-    {"player_id": 1007, "nombre": "Leo Campos", "main_position": "Midfield", "age": 26.3, "valor_mercado": 22000000, "decil": 2, "semaforo": "BAJO", "de_cada_100": 2, "score": 0.16, "hist_n_knee": 0, "last2_n_inj": 0},
-    {"player_id": 1008, "nombre": "Arnau Puig", "main_position": "Midfield", "age": 30.2, "valor_mercado": 13000000, "decil": 9, "semaforo": "MEDIO", "de_cada_100": 10, "score": 0.79, "hist_n_knee": 2, "last2_n_inj": 2},
-    {"player_id": 1009, "nombre": "Hugo Vidal", "main_position": "Attack", "age": 20.4, "valor_mercado": 50000000, "decil": 10, "semaforo": "ALTO", "de_cada_100": 12, "score": 0.83, "hist_n_knee": 2, "last2_n_inj": 3},
-    {"player_id": 1010, "nombre": "Dani Moya", "main_position": "Attack", "age": 23.5, "valor_mercado": 28000000, "decil": 5, "semaforo": "BAJO", "de_cada_100": 5, "score": 0.39, "hist_n_knee": 0, "last2_n_inj": 1},
-    {"player_id": 1011, "nombre": "Eric Luna", "main_position": "Attack", "age": 28.1, "valor_mercado": 19000000, "decil": 8, "semaforo": "MEDIO", "de_cada_100": 8, "score": 0.70, "hist_n_knee": 1, "last2_n_inj": 2}
+    {"player_id": 1001, "nombre": "Marcos Vidal", "main_position": "Goalkeeper", "age": 24.0, "valor_mercado": 12000000, "decil": 3, "semaforo": "BAJO", "de_cada_100": 1, "score": 0.22, "hist_n_inj": 0, "hist_n_knee": 0, "hist_n_acl": 0, "last2_n_inj": 0},
+    {"player_id": 1002, "nombre": "Iker Soler", "main_position": "Defender", "age": 27.1, "valor_mercado": 18000000, "decil": 8, "semaforo": "MEDIO", "de_cada_100": 5, "score": 0.72, "hist_n_inj": 4, "hist_n_knee": 1, "hist_n_acl": 0, "last2_n_inj": 2},
+    {"player_id": 1003, "nombre": "Joel Costa", "main_position": "Defender", "age": 22.4, "valor_mercado": 9000000, "decil": 4, "semaforo": "BAJO", "de_cada_100": 2, "score": 0.31, "hist_n_inj": 1, "hist_n_knee": 0, "hist_n_acl": 0, "last2_n_inj": 1},
+    {"player_id": 1004, "nombre": "Álex Roca", "main_position": "Defender", "age": 29.0, "valor_mercado": 14000000, "decil": 10, "semaforo": "ALTO", "de_cada_100": 12, "score": 0.91, "hist_n_inj": 6, "hist_n_knee": 2, "hist_n_acl": 1, "last2_n_inj": 3},
+    {"player_id": 1005, "nombre": "Nico Serra", "main_position": "Defender", "age": 25.7, "valor_mercado": 11000000, "decil": 6, "semaforo": "BAJO", "de_cada_100": 4, "score": 0.48, "hist_n_inj": 2, "hist_n_knee": 1, "hist_n_acl": 0, "last2_n_inj": 1},
+    {"player_id": 1006, "nombre": "Pau Ferrer", "main_position": "Midfield", "age": 21.8, "valor_mercado": 16000000, "decil": 7, "semaforo": "MEDIO", "de_cada_100": 4, "score": 0.66, "hist_n_inj": 2, "hist_n_knee": 0, "hist_n_acl": 0, "last2_n_inj": 2},
+    {"player_id": 1007, "nombre": "Leo Campos", "main_position": "Midfield", "age": 26.3, "valor_mercado": 22000000, "decil": 2, "semaforo": "BAJO", "de_cada_100": 1, "score": 0.16, "hist_n_inj": 0, "hist_n_knee": 0, "hist_n_acl": 0, "last2_n_inj": 0},
+    {"player_id": 1008, "nombre": "Arnau Puig", "main_position": "Midfield", "age": 30.2, "valor_mercado": 13000000, "decil": 9, "semaforo": "MEDIO", "de_cada_100": 7, "score": 0.79, "hist_n_inj": 5, "hist_n_knee": 2, "hist_n_acl": 1, "last2_n_inj": 2},
+    {"player_id": 1009, "nombre": "Hugo Vidal", "main_position": "Attack", "age": 20.4, "valor_mercado": 50000000, "decil": 10, "semaforo": "ALTO", "de_cada_100": 12, "score": 0.83, "hist_n_inj": 6, "hist_n_knee": 2, "hist_n_acl": 1, "last2_n_inj": 3},
+    {"player_id": 1010, "nombre": "Dani Moya", "main_position": "Attack", "age": 23.5, "valor_mercado": 28000000, "decil": 5, "semaforo": "BAJO", "de_cada_100": 3, "score": 0.39, "hist_n_inj": 1, "hist_n_knee": 0, "hist_n_acl": 0, "last2_n_inj": 1},
+    {"player_id": 1011, "nombre": "Eric Luna", "main_position": "Attack", "age": 28.1, "valor_mercado": 19000000, "decil": 8, "semaforo": "MEDIO", "de_cada_100": 5, "score": 0.7, "hist_n_inj": 4, "hist_n_knee": 1, "hist_n_acl": 0, "last2_n_inj": 2}
   ]
 }

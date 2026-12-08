@@ -35,3 +35,4 @@ __pycache__/
 .utmp/
 *.apk
 app_BackUpThisFolder_ButDontShipItWithYourGame/
+*_BackUpThisFolder_ButDontShipItWithYourGame/
