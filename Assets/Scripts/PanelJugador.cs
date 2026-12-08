@@ -36,11 +36,26 @@ public class PanelJugador : MonoBehaviour
         if (panelRaiz != null) panelRaiz.SetActive(true);
         if (textoJugador != null)
         {
-            textoJugador.text = jugador.nombre + "\n" + NombrePosicion(jugador.main_position) + " · " +
-                jugador.age.ToString("F1") + " años\nRiesgo " + jugador.semaforo + " · " +
-                jugador.de_cada_100 + " de cada 100\nLesiones de rodilla previas: " + jugador.hist_n_knee;
+            string riesgo = jugador.semaforo == "ALTO" ? "<color=#FF6C6C>Riesgo alto</color>" :
+                jugador.semaforo == "MEDIO" ? "<color=#D4900F>Riesgo medio</color>" :
+                "<color=#2F9E66>Riesgo bajo</color>";
+            textoJugador.text = jugador.nombre + " · " + riesgo +
+                "\n\n<color=#A3A2A0>Decil de riesgo</color>\n" + jugador.decil + " de 10" +
+                "\n\n<color=#A3A2A0>Jugadores como él que se lesionan</color>\n" +
+                jugador.de_cada_100 + " de cada 100" +
+                "\n\n<color=#A3A2A0>Lesiones de rodilla previas</color>\n" + jugador.hist_n_knee +
+                "\n\n<color=#A3A2A0>Lesiones (últimas 2 temp.)</color>\n" + jugador.last2_n_inj;
+            textoJugador.textWrappingMode = TextWrappingModes.Normal;
         }
-        if (textoConsejo != null) textoConsejo.text = "Pulsa «Pedir consejo a la IA».";
+        if (textoConsejo != null) textoConsejo.text =
+            "De cada 100 jugadores con un riesgo parecido al suyo, " + jugador.de_cada_100 +
+            " se lesionaron la rodilla.";
+    }
+
+    public void CerrarFicha()
+    {
+        if (panelRaiz != null) panelRaiz.SetActive(false);
+        jugadorActual = null;
     }
 
     private string NombrePosicion(string posicion)

@@ -31,3 +31,7 @@ Thumbs.db
 
 # Python
 __pycache__/
+.venv/
+.utmp/
+*.apk
+app_BackUpThisFolder_ButDontShipItWithYourGame/

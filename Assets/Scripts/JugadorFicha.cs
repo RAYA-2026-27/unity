@@ -1,8 +1,9 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 // Componente de cada ficha. El Collider del cilindro permite hacer clic con el ratón
 // en el Editor y tocar la ficha en un dispositivo compatible.
-public class JugadorFicha : MonoBehaviour
+public class JugadorFicha : MonoBehaviour, IPointerClickHandler
 {
     public ApiKneeGuard.Jugador datos;
     private PanelJugador panel;
@@ -18,6 +19,16 @@ public class JugadorFicha : MonoBehaviour
     }
 
     private void OnMouseDown()
+    {
+        Seleccionar();
+    }
+
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        Seleccionar();
+    }
+
+    private void Seleccionar()
     {
         transform.localScale = escalaNormal * 1.18f;
         if (panel != null) panel.Mostrar(datos);

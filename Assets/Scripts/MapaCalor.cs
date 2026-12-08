@@ -9,7 +9,12 @@ public class MapaCalor : MonoBehaviour
         Renderer render = GetComponent<Renderer>();
         if (render == null) return;
 
-        Material material = render.material;
+        Shader shader = Shader.Find("UI/Default");
+        if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
+        if (shader == null) shader = Shader.Find("Standard");
+        Material material = new Material(shader);
+        render.sharedMaterial = material;
         Color colorTransparente = new Color(color.r, color.g, color.b, Mathf.Clamp(intensidad, 0.18f, 0.65f));
         material.color = colorTransparente;
         if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", colorTransparente);
